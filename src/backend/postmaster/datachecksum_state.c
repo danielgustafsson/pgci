@@ -394,6 +394,12 @@ static uint64 worker_invocation;
  */
 static volatile sig_atomic_t launcher_running = false;
 
+/*
+ * Did this process ever take over as the launcher?  Unlike launcher_running,
+ * this stays set after we have given up the role.
+ */
+static bool launcher_started = false;
+
 /* Are we enabling data checksums, or disabling them? */
 static DataChecksumsWorkerOperation operation;
 
@@ -1124,16 +1130,20 @@ done:
  * launcher_exit
  *
  * Internal routine for cleaning up state when a launcher process which has
- * performed checksum operations exits. A launcher process which is exiting due
- * to a duplicate started launcher does not need to perform any cleanup and
- * this function should not be called. Otherwise, we need to clean up the abort
- * flag to ensure that processing can be started again if it was previously
- * aborted (note: started again, *not* restarted from where it left off).
+ * performed checksum operations exits. A launcher process which never took
+ * over the launcher role, because another launcher was already running or
+ * because it failed during startup, must not perform any cleanup. Otherwise,
+ * we need to clean up the abort flag to ensure that processing can be started
+ * again if it was previously aborted (note: started again, *not* restarted
+ * from where it left off).
  */
 static void
 launcher_exit(int code, Datum arg)
 {
 	abort_requested = false;
+
+	if (!launcher_started)
+		return;
 
 	if (launcher_running)
 	{
@@ -1282,13 +1292,21 @@ DataChecksumsWorkerLauncherMain(Datum arg)
 		return;
 	}
 
+	/*
+	 * Register the exit callback before connecting, so that it runs after our
+	 * ProcSignal slot has been released.  launcher_exit() may have to wait
+	 * for a ProcSignalBarrier, which we could not absorb ourselves with
+	 * interrupts held during exit.  The callback does nothing until
+	 * launcher_started is set below.
+	 */
 	on_shmem_exit(launcher_exit, 0);
-	launcher_running = true;
 
 	/* Initialize a connection to shared catalogs only */
 	BackgroundWorkerInitializeConnectionByOid(InvalidOid, InvalidOid, 0);
 
 	operation = DataChecksumState->launch_operation;
+	launcher_started = true;
+	launcher_running = true;
 	DataChecksumState->launcher_running = true;
 	DataChecksumState->operation = operation;
 	DataChecksumState->cost_delay = DataChecksumState->launch_cost_delay;

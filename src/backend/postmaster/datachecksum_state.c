@@ -344,7 +344,6 @@ typedef struct DataChecksumsStateStruct
 	 */
 	uint64		worker_invocation;	/* unique invocation number */
 	Oid			database_oid;	/* database it's processing */
-	pid_t		worker_pid;		/* worker process's PID */
 
 	/*
 	 * These fields indicate the target state that the worker is currently
@@ -387,6 +386,9 @@ typedef struct DataChecksumsWorkerDatabase
 static volatile sig_atomic_t abort_requested = false;
 
 static uint64 worker_invocation;
+
+/* Handle of the last worker registered by this launcher */
+static BackgroundWorkerHandle *worker_handle = NULL;
 
 /*
  * Have we set the DataChecksumsStateStruct->launcher_running flag?
@@ -984,7 +986,6 @@ ProcessDatabase(DataChecksumsWorkerDatabase *db)
 	 * if it completes successfully.
 	 */
 	DataChecksumState->worker_result = DATACHECKSUMSWORKER_FAILED;
-	DataChecksumState->worker_pid = InvalidPid;
 
 	invocation = ++DataChecksumState->worker_invocation_counter;
 	DataChecksumState->worker_invocation = invocation;
@@ -1017,6 +1018,7 @@ ProcessDatabase(DataChecksumsWorkerDatabase *db)
 				errhint("The \"%s\" setting might be too low.", "max_worker_processes"));
 		return DATACHECKSUMSWORKER_FAILED;
 	}
+	worker_handle = bgw_handle;
 
 	/*
 	 * While this expects to wait for BGWORKER_STARTUP it may return _STOPPED
@@ -1079,12 +1081,6 @@ ProcessDatabase(DataChecksumsWorkerDatabase *db)
 			errmsg("initiating data checksum processing in database \"%s\"",
 				   db->dbname));
 
-	/* Save the pid of the worker so we can signal it later */
-	LWLockAcquire(DataChecksumsWorkerLock, LW_EXCLUSIVE);
-	Assert(DataChecksumState->worker_invocation == invocation);
-	DataChecksumState->worker_pid = pid;
-	LWLockRelease(DataChecksumsWorkerLock);
-
 	snprintf(activity, sizeof(activity) - 1,
 			 "Waiting for worker in database %s (pid %ld)", db->dbname, (long) pid);
 	pgstat_report_activity(STATE_RUNNING, activity);
@@ -1101,7 +1097,6 @@ ProcessDatabase(DataChecksumsWorkerDatabase *db)
 	LWLockAcquire(DataChecksumsWorkerLock, LW_EXCLUSIVE);
 	Assert(DataChecksumState->worker_invocation == invocation);
 	result = DataChecksumState->worker_result;
-	DataChecksumState->worker_pid = InvalidPid;
 	LWLockRelease(DataChecksumsWorkerLock);
 
 	/*
@@ -1148,14 +1143,31 @@ launcher_exit(int code, Datum arg)
 	if (launcher_running)
 	{
 		LWLockAcquire(DataChecksumsWorkerLock, LW_EXCLUSIVE);
-		if (DataChecksumState->worker_pid != InvalidPid)
-		{
-			ereport(LOG,
-					errmsg("data checksums launcher exiting while worker is still running, signalling worker"));
-			kill(DataChecksumState->worker_pid, SIGTERM);
-			DataChecksumState->worker_pid = InvalidPid;
-		}
+
+		/*
+		 * Increment the invocation number so that if a worker is running, it
+		 * will see that the current invocation aborted and bail out quickly.
+		 * That doesn't help a worker that is waiting for a lock, so we also
+		 * terminate it.  Using the handle rather than the worker's PID covers
+		 * the case that the worker was launched, but we haven't seen it start
+		 * yet.  Terminating needs the postmaster, though, while the bump also
+		 * works if the postmaster is gone.
+		 */
+		DataChecksumState->worker_invocation =
+			++DataChecksumState->worker_invocation_counter;
 		LWLockRelease(DataChecksumsWorkerLock);
+
+		if (worker_handle != NULL)
+		{
+			pid_t		pid;
+
+			if (GetBackgroundWorkerPid(worker_handle, &pid) != BGWH_STOPPED)
+			{
+				ereport(LOG,
+						errmsg("data checksums launcher exiting while worker is still running, signalling worker"));
+				TerminateBackgroundWorker(worker_handle);
+			}
+		}
 	}
 
 	/*

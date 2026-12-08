@@ -816,6 +816,7 @@ initialize_SSL(PGconn *conn)
 	bool		have_homedir;
 	bool		have_cert;
 	bool		have_rootcert;
+	int			ssl_min_ver;
 
 	/*
 	 * We'll need the home directory if any of the relevant parameters are
@@ -873,14 +874,13 @@ initialize_SSL(PGconn *conn)
 #endif
 
 	/* Disable old protocol versions */
-	SSL_CTX_set_options(SSL_context, SSL_OP_NO_SSLv2 | SSL_OP_NO_SSLv3);
+	SSL_CTX_set_options(SSL_context, SSL_OP_NO_SSLv2 | SSL_OP_NO_SSLv3 |
+									 SSL_OP_NO_TLSv1 | SSL_OP_NO_TLSv1_1);
 
 	/* Set the minimum and maximum protocol versions if necessary */
 	if (conn->ssl_min_protocol_version &&
 		strlen(conn->ssl_min_protocol_version) != 0)
 	{
-		int			ssl_min_ver;
-
 		ssl_min_ver = ssl_protocol_version_to_openssl(conn->ssl_min_protocol_version);
 
 		if (ssl_min_ver == -1)
@@ -890,16 +890,18 @@ initialize_SSL(PGconn *conn)
 			SSL_CTX_free(SSL_context);
 			return -1;
 		}
+	}
+	else
+		ssl_min_ver = DEFAULT_MIN_SSL_PROTOCOL;
 
-		if (!SSL_CTX_set_min_proto_version(SSL_context, ssl_min_ver))
-		{
-			char	   *errm = SSLerrmessage(ERR_get_error());
+	if (!SSL_CTX_set_min_proto_version(SSL_context, ssl_min_ver))
+	{
+		char	   *errm = SSLerrmessage(ERR_get_error());
 
-			libpq_append_conn_error(conn, "could not set minimum SSL protocol version: %s", errm);
-			SSLerrfree(errm);
-			SSL_CTX_free(SSL_context);
-			return -1;
-		}
+		libpq_append_conn_error(conn, "could not set minimum SSL protocol version: %s", errm);
+		SSLerrfree(errm);
+		SSL_CTX_free(SSL_context);
+		return -1;
 	}
 
 	if (conn->ssl_max_protocol_version &&

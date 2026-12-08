@@ -162,7 +162,7 @@ be_tls_init(bool isServerStart)
 	HostsFileLoadResult res;
 	struct hosts *new_hosts;
 	SSL_CTX    *context = NULL;
-	int			ssl_ver_min = -1;
+	int			ssl_ver_min;
 	int			ssl_ver_max = -1;
 	host_cache_hash *host_cache = NULL;
 	bool		hasWarned = false;
@@ -434,6 +434,15 @@ be_tls_init(bool isServerStart)
 	 */
 	SSL_CTX_set_mode(context, SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
 
+	/* Disable old protocol versions */
+	SSL_CTX_set_options(context, SSL_OP_NO_SSLv2 | SSL_OP_NO_SSLv3 |
+								 SSL_OP_NO_TLSv1 | SSL_OP_NO_TLSv1_1);
+
+	/*
+	 * The minimum TLS protocol version is explicitly set in OpenSSL to avoid
+	 * downgrade attacks, but there is no use in setting the max version if it
+	 * undefined.
+	 */
 	if (ssl_min_protocol_version)
 	{
 		ssl_ver_min = ssl_protocol_version_to_openssl(ssl_min_protocol_version);
@@ -448,13 +457,15 @@ be_tls_init(bool isServerStart)
 											false, false))));
 			goto error;
 		}
+	}
+	else
+		ssl_ver_min = DEFAULT_MIN_SSL_PROTOCOL;
 
-		if (!SSL_CTX_set_min_proto_version(context, ssl_ver_min))
-		{
-			ereport(isServerStart ? FATAL : LOG,
-					(errmsg("could not set minimum SSL protocol version")));
-			goto error;
-		}
+	if (!SSL_CTX_set_min_proto_version(context, ssl_ver_min))
+	{
+		ereport(isServerStart ? FATAL : LOG,
+				(errmsg("could not set minimum SSL protocol version")));
+		goto error;
 	}
 
 	if (ssl_max_protocol_version)
@@ -2503,9 +2514,10 @@ ssl_protocol_version_to_openssl(int v)
 #else
 			break;
 #endif
+		default:
+			Assert(false);
 	}
 
-	Assert(false);
 	return -1;
 }
 

@@ -894,7 +894,13 @@ initialize_SSL(PGconn *conn)
 		}
 	}
 	else
-		ssl_min_ver = DEFAULT_MIN_SSL_PROTOCOL;
+	{
+		if (conn->ssl_max_protocol_version &&
+			strlen(conn->ssl_max_protocol_version) != 0)
+			ssl_min_ver = Min(ssl_protocol_version_to_openssl(conn->ssl_max_protocol_version), DEFAULT_MIN_SSL_PROTOCOL);
+		else
+			ssl_min_ver = DEFAULT_MIN_SSL_PROTOCOL;
+	}
 
 	if (!SSL_CTX_set_min_proto_version(SSL_context, ssl_min_ver))
 	{

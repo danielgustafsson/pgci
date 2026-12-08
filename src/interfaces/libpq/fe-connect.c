@@ -342,7 +342,7 @@ static const internalPQconninfoOption PQconninfoOptions[] = {
 		"Max-Protocol-Version", "", 6,	/* sizeof("latest") = 6 */
 	offsetof(struct pg_conn, max_protocol_version)},
 
-	{"ssl_min_protocol_version", "PGSSLMINPROTOCOLVERSION", "TLSv1.2", NULL,
+	{"ssl_min_protocol_version", "PGSSLMINPROTOCOLVERSION", "TLSv1.3", NULL,
 		"SSL-Minimum-Protocol-Version", "", 8,	/* sizeof("TLSv1.x") == 8 */
 	offsetof(struct pg_conn, ssl_min_protocol_version)},
 
@@ -8137,9 +8137,7 @@ sslVerifyProtocolVersion(const char *version)
 	if (!version || strlen(version) == 0)
 		return true;
 
-	if (pg_strcasecmp(version, "TLSv1") == 0 ||
-		pg_strcasecmp(version, "TLSv1.1") == 0 ||
-		pg_strcasecmp(version, "TLSv1.2") == 0 ||
+	if (pg_strcasecmp(version, "TLSv1.2") == 0 ||
 		pg_strcasecmp(version, "TLSv1.3") == 0)
 		return true;
 
@@ -8167,18 +8165,11 @@ sslVerifyProtocolRange(const char *min, const char *max)
 	 * If the minimum version is the lowest one we accept, then all options
 	 * for the maximum are valid.
 	 */
-	if (pg_strcasecmp(min, "TLSv1") == 0)
+	if (pg_strcasecmp(min, "TLSv1.2") == 0)
 		return true;
 
 	/*
-	 * The minimum bound is valid, and cannot be TLSv1, so using TLSv1 for the
-	 * maximum is incorrect.
-	 */
-	if (pg_strcasecmp(max, "TLSv1") == 0)
-		return false;
-
-	/*
-	 * At this point we know that we have a mix of TLSv1.1 through 1.3
+	 * At this point we know that we may have a mix of TLSv1.2 and 1.3
 	 * versions.
 	 */
 	if (pg_strcasecmp(min, max) > 0)

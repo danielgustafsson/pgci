@@ -58,7 +58,7 @@ char	   *SSLNamedGroups;
 /* GUC variable: if false, prefer client ciphers */
 bool		SSLPreferServerCiphers;
 
-int			ssl_min_protocol_version = PG_TLS1_2_VERSION;
+int			ssl_min_protocol_version = PG_TLS1_3_VERSION;
 int			ssl_max_protocol_version = PG_TLS_ANY;
 
 /* GUC variable: if false, discards hostname extensions in handshake */

@@ -2476,7 +2476,9 @@ X509_NAME_to_cstring(const X509_NAME *name)
  * independent of OpenSSL availability and version.
  *
  * If a version is passed that is not supported by the current OpenSSL
- * version, then we return -1.  If a nonnegative value is returned,
+ * version, then we return -1 in production builds and error out on an assert
+ * in debug builds.  Passing an unsupported version is as should-not-happen
+ * class of bugs we want to catch early.  If a nonnegative value is returned,
  * subsequent code can assume it's working with a supported version.
  *
  * Note: this is rather similar to libpq's routine in fe-secure-openssl.c,
@@ -2489,18 +2491,6 @@ ssl_protocol_version_to_openssl(int v)
 	{
 		case PG_TLS_ANY:
 			return 0;
-		case PG_TLS1_VERSION:
-#ifndef OPENSSL_NO_TLS1
-			return TLS1_VERSION;
-#else
-			break;
-#endif
-		case PG_TLS1_1_VERSION:
-#ifndef OPENSSL_NO_TLS1_1
-			return TLS1_1_VERSION;
-#else
-			break;
-#endif
 		case PG_TLS1_2_VERSION:
 #ifndef OPENSSL_NO_TLS1_2
 			return TLS1_2_VERSION;
@@ -2515,6 +2505,7 @@ ssl_protocol_version_to_openssl(int v)
 #endif
 	}
 
+	Assert(false);
 	return -1;
 }
 
@@ -2528,16 +2519,13 @@ ssl_protocol_version_to_string(int v)
 	{
 		case PG_TLS_ANY:
 			return "any";
-		case PG_TLS1_VERSION:
-			return "TLSv1";
-		case PG_TLS1_1_VERSION:
-			return "TLSv1.1";
 		case PG_TLS1_2_VERSION:
 			return "TLSv1.2";
 		case PG_TLS1_3_VERSION:
 			return "TLSv1.3";
 	}
 
+	Assert(false);
 	return "(unrecognized)";
 }
 

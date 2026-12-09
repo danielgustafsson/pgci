@@ -819,6 +819,7 @@ initialize_SSL(PGconn *conn)
 	bool		have_cert;
 	bool		have_rootcert;
 	int			ssl_min_ver;
+	int			openssl_min_ver;
 
 	/*
 	 * We'll need the home directory if any of the relevant parameters are
@@ -875,34 +876,53 @@ initialize_SSL(PGconn *conn)
 	SSL_CTX_set_cert_cb(SSL_context, cert_cb, conn);
 #endif
 
-	/* Disable old protocol versions */
+	/* Disable old protocol versions. */
 	SSL_CTX_set_options(SSL_context, SSL_OP_NO_SSLv2 | SSL_OP_NO_SSLv3 |
 									 SSL_OP_NO_TLSv1 | SSL_OP_NO_TLSv1_1);
 
-	/* Set the minimum and maximum protocol versions if necessary */
+	/*
+	 * Set the minimum and maximum protocol versions. The minimum supported
+	 * version is set to the *maximum* of OpenSSL min_protocol_version and our
+	 * configuration value.  If OpenSSL is configured with TLSv1.3 as minimum
+	 * allowed version then conn->ssl_min_protocol_version will be TLSv1.3.
+	 * If OpenSSL is configured with TLSv1.2 as minimum version then the libpq
+	 * configuration will be used (since it can only upgrade the minimum, not
+	 * downgrade it).
+	 */
+	openssl_min_ver = SSL_CTX_get_min_proto_version(SSL_context);
+
+	/*
+	 * If the user configured a value then attempt to use it, else fall back
+	 * on the libpq default.
+	 */
 	if (conn->ssl_min_protocol_version &&
 		strlen(conn->ssl_min_protocol_version) != 0)
 	{
 		ssl_min_ver = ssl_protocol_version_to_openssl(conn->ssl_min_protocol_version);
-
-		if (ssl_min_ver == -1)
-		{
-			libpq_append_conn_error(conn, "invalid value \"%s\" for minimum SSL protocol version",
-									conn->ssl_min_protocol_version);
-			SSL_CTX_free(SSL_context);
-			return -1;
-		}
 	}
-	else
+	/*
+	 * If there is a configured maximum version, but no minimum, lets use that
+	 * as the minimum as well.
+	 */
+	else if (conn->ssl_max_protocol_version &&
+			 strlen(conn->ssl_max_protocol_version) != 0)
 	{
-		if (conn->ssl_max_protocol_version &&
-			strlen(conn->ssl_max_protocol_version) != 0)
-			ssl_min_ver = Min(ssl_protocol_version_to_openssl(conn->ssl_max_protocol_version), DEFAULT_MIN_SSL_PROTOCOL);
-		else
-			ssl_min_ver = DEFAULT_MIN_SSL_PROTOCOL;
+		ssl_min_ver = ssl_protocol_version_to_openssl(conn->ssl_max_protocol_version);
+
+	}
+	/* Neither max or min was configured, fall back on the default */
+	else
+		ssl_min_ver = DEFAULT_MIN_SSL_PROTOCOL;
+
+	if (ssl_min_ver == -1)
+	{
+		libpq_append_conn_error(conn, "invalid value \"%s\" for minimum SSL protocol version",
+								conn->ssl_min_protocol_version);
+		SSL_CTX_free(SSL_context);
+		return -1;
 	}
 
-	if (!SSL_CTX_set_min_proto_version(SSL_context, ssl_min_ver))
+	if (!SSL_CTX_set_min_proto_version(SSL_context, Max(openssl_min_ver, ssl_min_ver)))
 	{
 		char	   *errm = SSLerrmessage(ERR_get_error());
 
@@ -912,6 +932,11 @@ initialize_SSL(PGconn *conn)
 		return -1;
 	}
 
+	/*
+	 * The maximum protocol version is not particularly useful outside of
+	 * testing and debugging, so there is no use for fallbacks or default
+	 * values.
+	 */
 	if (conn->ssl_max_protocol_version &&
 		strlen(conn->ssl_max_protocol_version) != 0)
 	{

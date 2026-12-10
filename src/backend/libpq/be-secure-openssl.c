@@ -162,8 +162,10 @@ be_tls_init(bool isServerStart)
 	HostsFileLoadResult res;
 	struct hosts *new_hosts;
 	SSL_CTX    *context = NULL;
-	int			ssl_ver_min = -1;
+	int			ssl_ver_min = DEFAULT_MIN_SSL_PROTOCOL;
 	int			ssl_ver_max = -1;
+	int			openssl_ver_min;
+	int			openssl_ver_max;
 	host_cache_hash *host_cache = NULL;
 	bool		hasWarned = false;
 	int			nloaded = 0;
@@ -434,6 +436,18 @@ be_tls_init(bool isServerStart)
 	 */
 	SSL_CTX_set_mode(context, SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
 
+	/* Disable old protocol versions */
+	SSL_CTX_set_options(context, SSL_OP_NO_SSLv2 | SSL_OP_NO_SSLv3 |
+								 SSL_OP_NO_TLSv1 | SSL_OP_NO_TLSv1_1);
+
+	openssl_ver_min = SSL_CTX_get_min_proto_version(context);
+	openssl_ver_max = SSL_CTX_get_max_proto_version(context);
+
+	/*
+	 * The minimum TLS protocol version is explicitly set in OpenSSL to avoid
+	 * downgrade attacks, but there is no use in setting the max version if it
+	 * is undefined.
+	 */
 	if (ssl_min_protocol_version)
 	{
 		ssl_ver_min = ssl_protocol_version_to_openssl(ssl_min_protocol_version);
@@ -448,13 +462,14 @@ be_tls_init(bool isServerStart)
 											false, false))));
 			goto error;
 		}
+	}
 
-		if (!SSL_CTX_set_min_proto_version(context, ssl_ver_min))
-		{
-			ereport(isServerStart ? FATAL : LOG,
-					(errmsg("could not set minimum SSL protocol version")));
-			goto error;
-		}
+	if (ssl_ver_min < openssl_ver_min || ssl_ver_min > openssl_ver_max ||
+		!SSL_CTX_set_min_proto_version(context, ssl_ver_min))
+	{
+		ereport(isServerStart ? FATAL : LOG,
+				(errmsg("could not set minimum SSL protocol version")));
+		goto error;
 	}
 
 	if (ssl_max_protocol_version)
@@ -472,7 +487,8 @@ be_tls_init(bool isServerStart)
 			goto error;
 		}
 
-		if (!SSL_CTX_set_max_proto_version(context, ssl_ver_max))
+		if (ssl_ver_max > openssl_ver_max || ssl_ver_max < openssl_ver_min ||
+			!SSL_CTX_set_max_proto_version(context, ssl_ver_max))
 		{
 			ereport(isServerStart ? FATAL : LOG,
 					(errmsg("could not set maximum SSL protocol version")));
@@ -2476,7 +2492,9 @@ X509_NAME_to_cstring(const X509_NAME *name)
  * independent of OpenSSL availability and version.
  *
  * If a version is passed that is not supported by the current OpenSSL
- * version, then we return -1.  If a nonnegative value is returned,
+ * version, then we return -1 in production builds and error out on an assert
+ * in debug builds.  Passing an unsupported version is as should-not-happen
+ * class of bugs we want to catch early.  If a nonnegative value is returned,
  * subsequent code can assume it's working with a supported version.
  *
  * Note: this is rather similar to libpq's routine in fe-secure-openssl.c,
@@ -2489,18 +2507,6 @@ ssl_protocol_version_to_openssl(int v)
 	{
 		case PG_TLS_ANY:
 			return 0;
-		case PG_TLS1_VERSION:
-#ifndef OPENSSL_NO_TLS1
-			return TLS1_VERSION;
-#else
-			break;
-#endif
-		case PG_TLS1_1_VERSION:
-#ifndef OPENSSL_NO_TLS1_1
-			return TLS1_1_VERSION;
-#else
-			break;
-#endif
 		case PG_TLS1_2_VERSION:
 #ifndef OPENSSL_NO_TLS1_2
 			return TLS1_2_VERSION;
@@ -2513,6 +2519,8 @@ ssl_protocol_version_to_openssl(int v)
 #else
 			break;
 #endif
+		default:
+			Assert(false);
 	}
 
 	return -1;
@@ -2528,16 +2536,13 @@ ssl_protocol_version_to_string(int v)
 	{
 		case PG_TLS_ANY:
 			return "any";
-		case PG_TLS1_VERSION:
-			return "TLSv1";
-		case PG_TLS1_1_VERSION:
-			return "TLSv1.1";
 		case PG_TLS1_2_VERSION:
 			return "TLSv1.2";
 		case PG_TLS1_3_VERSION:
 			return "TLSv1.3";
 	}
 
+	Assert(false);
 	return "(unrecognized)";
 }
 

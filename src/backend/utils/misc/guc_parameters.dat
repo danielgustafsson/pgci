@@ -2854,7 +2854,7 @@
   short_desc => 'Sets the minimum SSL/TLS protocol version to use.',
   flags => 'GUC_SUPERUSER_ONLY',
   variable => 'ssl_min_protocol_version',
-  boot_val => 'PG_TLS1_2_VERSION',
+  boot_val => 'PG_TLS1_3_VERSION',
   options => 'ssl_protocol_versions_info + 1', # don't allow PG_TLS_ANY
 },
 

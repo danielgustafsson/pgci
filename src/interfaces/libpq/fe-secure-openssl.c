@@ -89,6 +89,8 @@ static pthread_mutex_t ssl_config_mutex = PTHREAD_MUTEX_INITIALIZER;
 static PQsslKeyPassHook_OpenSSL_type PQsslKeyPassHook = NULL;
 static int	ssl_protocol_version_to_openssl(const char *protocol);
 
+#define DEFAULT_MIN_SSL_PROTOCOL TLS1_3_VERSION
+
 /* ------------------------------------------------------------ */
 /*			 Procedures common to all secure sessions			*/
 /* ------------------------------------------------------------ */
@@ -816,6 +818,9 @@ initialize_SSL(PGconn *conn)
 	bool		have_homedir;
 	bool		have_cert;
 	bool		have_rootcert;
+	int			ssl_min_ver = DEFAULT_MIN_SSL_PROTOCOL;
+	int			openssl_min_ver;
+	int			openssl_max_ver;
 
 	/*
 	 * We'll need the home directory if any of the relevant parameters are
@@ -872,36 +877,63 @@ initialize_SSL(PGconn *conn)
 	SSL_CTX_set_cert_cb(SSL_context, cert_cb, conn);
 #endif
 
-	/* Disable old protocol versions */
-	SSL_CTX_set_options(SSL_context, SSL_OP_NO_SSLv2 | SSL_OP_NO_SSLv3);
+	/* Disable old protocol versions. */
+	SSL_CTX_set_options(SSL_context, SSL_OP_NO_SSLv2 | SSL_OP_NO_SSLv3 |
+									 SSL_OP_NO_TLSv1 | SSL_OP_NO_TLSv1_1);
 
-	/* Set the minimum and maximum protocol versions if necessary */
+	/*
+	 * Set the minimum and maximum protocol versions. The minimum supported
+	 * version is set to the *maximum* of OpenSSL min_protocol_version and our
+	 * configuration value.  If OpenSSL is configured with TLSv1.3 as minimum
+	 * allowed version then conn->ssl_min_protocol_version will be TLSv1.3.
+	 * If OpenSSL is configured with TLSv1.2 as minimum version then the libpq
+	 * configuration will be used (since it can only upgrade the minimum, not
+	 * downgrade it).
+	 */
+	openssl_min_ver = SSL_CTX_get_min_proto_version(SSL_context);
+	openssl_max_ver = SSL_CTX_get_max_proto_version(SSL_context);
+
+	/*
+	 * If the user configured a value then attempt to use it, else fall back on
+	 * the libpq default. If there is a configured maximum version, but no
+	 * minimum, lets use that as the minimum as well.  If neither exist we fall
+	 * back on the default for the minimum.
+	 */
 	if (conn->ssl_min_protocol_version &&
 		strlen(conn->ssl_min_protocol_version) != 0)
 	{
-		int			ssl_min_ver;
-
 		ssl_min_ver = ssl_protocol_version_to_openssl(conn->ssl_min_protocol_version);
-
-		if (ssl_min_ver == -1)
-		{
-			libpq_append_conn_error(conn, "invalid value \"%s\" for minimum SSL protocol version",
-									conn->ssl_min_protocol_version);
-			SSL_CTX_free(SSL_context);
-			return -1;
-		}
-
-		if (!SSL_CTX_set_min_proto_version(SSL_context, ssl_min_ver))
-		{
-			char	   *errm = SSLerrmessage(ERR_get_error());
-
-			libpq_append_conn_error(conn, "could not set minimum SSL protocol version: %s", errm);
-			SSLerrfree(errm);
-			SSL_CTX_free(SSL_context);
-			return -1;
-		}
+	}
+	else if (conn->ssl_max_protocol_version &&
+			 strlen(conn->ssl_max_protocol_version) != 0)
+	{
+		ssl_min_ver = ssl_protocol_version_to_openssl(conn->ssl_max_protocol_version);
 	}
 
+	if (ssl_min_ver == -1)
+	{
+		libpq_append_conn_error(conn, "invalid value \"%s\" for minimum SSL protocol version",
+								conn->ssl_min_protocol_version);
+		SSL_CTX_free(SSL_context);
+		return -1;
+	}
+
+	if (ssl_min_ver < openssl_min_ver || ssl_min_ver > openssl_max_ver ||
+		!SSL_CTX_set_min_proto_version(SSL_context, ssl_min_ver))
+	{
+		char	   *errm = SSLerrmessage(ERR_get_error());
+
+		libpq_append_conn_error(conn, "could not set minimum SSL protocol version: %s", errm);
+		SSLerrfree(errm);
+		SSL_CTX_free(SSL_context);
+		return -1;
+	}
+
+	/*
+	 * The maximum protocol version is not particularly useful outside of
+	 * testing and debugging, so there is no use for fallbacks or default
+	 * values.
+	 */
 	if (conn->ssl_max_protocol_version &&
 		strlen(conn->ssl_max_protocol_version) != 0)
 	{
@@ -917,7 +949,8 @@ initialize_SSL(PGconn *conn)
 			return -1;
 		}
 
-		if (!SSL_CTX_set_max_proto_version(SSL_context, ssl_max_ver))
+		if (ssl_max_ver < openssl_min_ver || ssl_max_ver > openssl_max_ver ||
+			!SSL_CTX_set_max_proto_version(SSL_context, ssl_max_ver))
 		{
 			char	   *errm = SSLerrmessage(ERR_get_error());
 
@@ -2021,16 +2054,6 @@ PQssl_passwd_cb(char *buf, int size, int rwflag, void *userdata)
 static int
 ssl_protocol_version_to_openssl(const char *protocol)
 {
-#ifndef OPENSSL_NO_TLS1
-	if (pg_strcasecmp("TLSv1", protocol) == 0)
-		return TLS1_VERSION;
-#endif
-
-#ifndef OPENSSL_NO_TLS1_1
-	if (pg_strcasecmp("TLSv1.1", protocol) == 0)
-		return TLS1_1_VERSION;
-#endif
-
 #ifndef OPENSSL_NO_TLS1_2
 	if (pg_strcasecmp("TLSv1.2", protocol) == 0)
 		return TLS1_2_VERSION;

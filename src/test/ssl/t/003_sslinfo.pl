@@ -100,9 +100,9 @@ $result = $node->safe_psql(
 	"certdb",
 	"SELECT ssl_version();",
 	connstr => $common_connstr
-	  . " ssl_min_protocol_version=TLSv1.2 "
-	  . "ssl_max_protocol_version=TLSv1.2");
-is($result, 'TLSv1.2', "ssl_version() correctly returning TLS protocol");
+	  . " ssl_min_protocol_version=TLSv1.3 "
+	  . "ssl_max_protocol_version=TLSv1.3");
+is($result, 'TLSv1.3', "ssl_version() correctly returning TLS protocol");
 
 $result = $node->safe_psql(
 	"certdb",

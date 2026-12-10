@@ -818,8 +818,9 @@ initialize_SSL(PGconn *conn)
 	bool		have_homedir;
 	bool		have_cert;
 	bool		have_rootcert;
-	int			ssl_min_ver;
+	int			ssl_min_ver = DEFAULT_MIN_SSL_PROTOCOL;
 	int			openssl_min_ver;
+	int			openssl_max_ver;
 
 	/*
 	 * We'll need the home directory if any of the relevant parameters are
@@ -890,29 +891,24 @@ initialize_SSL(PGconn *conn)
 	 * downgrade it).
 	 */
 	openssl_min_ver = SSL_CTX_get_min_proto_version(SSL_context);
+	openssl_max_ver = SSL_CTX_get_max_proto_version(SSL_context);
 
 	/*
-	 * If the user configured a value then attempt to use it, else fall back
-	 * on the libpq default.
+	 * If the user configured a value then attempt to use it, else fall back on
+	 * the libpq default. If there is a configured maximum version, but no
+	 * minimum, lets use that as the minimum as well.  If neither exist we fall
+	 * back on the default for the minimum.
 	 */
 	if (conn->ssl_min_protocol_version &&
 		strlen(conn->ssl_min_protocol_version) != 0)
 	{
 		ssl_min_ver = ssl_protocol_version_to_openssl(conn->ssl_min_protocol_version);
 	}
-	/*
-	 * If there is a configured maximum version, but no minimum, lets use that
-	 * as the minimum as well.
-	 */
 	else if (conn->ssl_max_protocol_version &&
 			 strlen(conn->ssl_max_protocol_version) != 0)
 	{
 		ssl_min_ver = ssl_protocol_version_to_openssl(conn->ssl_max_protocol_version);
-
 	}
-	/* Neither max or min was configured, fall back on the default */
-	else
-		ssl_min_ver = DEFAULT_MIN_SSL_PROTOCOL;
 
 	if (ssl_min_ver == -1)
 	{
@@ -922,7 +918,8 @@ initialize_SSL(PGconn *conn)
 		return -1;
 	}
 
-	if (!SSL_CTX_set_min_proto_version(SSL_context, Max(openssl_min_ver, ssl_min_ver)))
+	if (ssl_min_ver < openssl_min_ver || ssl_min_ver > openssl_max_ver ||
+		!SSL_CTX_set_min_proto_version(SSL_context, ssl_min_ver))
 	{
 		char	   *errm = SSLerrmessage(ERR_get_error());
 
@@ -952,7 +949,8 @@ initialize_SSL(PGconn *conn)
 			return -1;
 		}
 
-		if (!SSL_CTX_set_max_proto_version(SSL_context, ssl_max_ver))
+		if (ssl_max_ver < openssl_min_ver || ssl_max_ver > openssl_max_ver ||
+			!SSL_CTX_set_max_proto_version(SSL_context, ssl_max_ver))
 		{
 			char	   *errm = SSLerrmessage(ERR_get_error());
 

@@ -2157,12 +2157,10 @@ postgresql://%2Fvar%2Flib%2Fpostgresql/dbname
       <listitem>
        <para>
         This parameter specifies the minimum SSL/TLS protocol version to allow
-        for the connection. Valid values are <literal>TLSv1</literal>,
-        <literal>TLSv1.1</literal>, <literal>TLSv1.2</literal> and
-        <literal>TLSv1.3</literal>. The supported protocols depend on the
-        version of <productname>OpenSSL</productname> used, older versions
-        not supporting the most modern protocol versions. If not specified,
-        the default is <literal>TLSv1.2</literal>, which satisfies industry
+        for the connection. Valid values are <literal>TLSv1.2</literal> and
+        <literal>TLSv1.3</literal>.  The supported protocols depend on the
+        version of <productname>OpenSSL</productname> used.  If not specified,
+        the default is <literal>TLSv1.3</literal>, which satisfies industry
         best practices as of this writing.
        </para>
       </listitem>
@@ -2173,11 +2171,9 @@ postgresql://%2Fvar%2Flib%2Fpostgresql/dbname
       <listitem>
        <para>
         This parameter specifies the maximum SSL/TLS protocol version to allow
-        for the connection. Valid values are <literal>TLSv1</literal>,
-        <literal>TLSv1.1</literal>, <literal>TLSv1.2</literal> and
-        <literal>TLSv1.3</literal>. The supported protocols depend on the
-        version of <productname>OpenSSL</productname> used, older versions
-        not supporting the most modern protocol versions. If not set, this
+        for the connection. Valid values are <literal>TLSv1.2</literal>,
+        <literal>TLSv1.3</literal>.  The supported protocols depend on the
+        version of <productname>OpenSSL</productname> used.  If not set, this
         parameter is ignored and the connection will use the maximum bound
         defined by the backend, if set. Setting the maximum protocol version
         is mainly useful for testing or if some component has issues working
@@ -3180,10 +3176,8 @@ const char *PQsslAttribute(const PGconn *conn, const char *attribute_name);
          <term><literal>protocol</literal></term>
           <listitem>
            <para>
-             SSL/TLS version in use. Common values
-             are <literal>"TLSv1"</literal>, <literal>"TLSv1.1"</literal>
-             and <literal>"TLSv1.2"</literal>, but an implementation may
-             return other strings if some other protocol is used.
+             SSL/TLS version in use. The possible values
+             are <literal>"TLSv1.2"</literal> and <literal>"TLSv1.3"</literal>.
            </para>
           </listitem>
          </varlistentry>

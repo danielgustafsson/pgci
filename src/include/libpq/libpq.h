@@ -150,11 +150,11 @@ extern ssize_t secure_open_gssapi(Port *port);
 enum ssl_protocol_versions
 {
 	PG_TLS_ANY = 0,
-	PG_TLS1_VERSION,
-	PG_TLS1_1_VERSION,
 	PG_TLS1_2_VERSION,
 	PG_TLS1_3_VERSION,
 };
+
+#define DEFAULT_MIN_SSL_PROTOCOL PG_TLS1_3_VERSION
 
 typedef enum HostsFileLoadResult
 {

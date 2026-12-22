@@ -440,8 +440,6 @@ static const struct config_enum_entry password_encryption_options[] = {
 
 static const struct config_enum_entry ssl_protocol_versions_info[] = {
 	{"", PG_TLS_ANY, false},
-	{"TLSv1", PG_TLS1_VERSION, false},
-	{"TLSv1.1", PG_TLS1_1_VERSION, false},
 	{"TLSv1.2", PG_TLS1_2_VERSION, false},
 	{"TLSv1.3", PG_TLS1_3_VERSION, false},
 	{NULL, 0, false}

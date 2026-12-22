@@ -176,11 +176,11 @@ $node->connect_ok(
 	"connect with correct server CA cert file sslmode=require");
 
 # Test compatibility of SSL protocols.
-# TLSv1.1 is lower than TLSv1.2, so it won't work.
+# TLSv1.2 is lower than TLSv1.3, so it won't work.
 $node->append_conf(
 	'postgresql.conf',
-	qq{ssl_min_protocol_version='TLSv1.2'
-ssl_max_protocol_version='TLSv1.1'});
+	qq{ssl_min_protocol_version='TLSv1.3'
+ssl_max_protocol_version='TLSv1.2'});
 $result = $node->restart(fail_ok => 1);
 is($result, 0, 'restart fails with incorrect SSL protocol bounds');
 
@@ -662,7 +662,7 @@ $node->connect_ok(
 	"$common_connstr sslrootcert=ssl/root+server_ca.crt sslmode=require ssl_min_protocol_version=TLSv1.2 ssl_max_protocol_version=TLSv1.2",
 	"connection success with correct range of TLS protocol versions");
 $node->connect_fails(
-	"$common_connstr sslrootcert=ssl/root+server_ca.crt sslmode=require ssl_min_protocol_version=TLSv1.2 ssl_max_protocol_version=TLSv1.1",
+	"$common_connstr sslrootcert=ssl/root+server_ca.crt sslmode=require ssl_min_protocol_version=TLSv1.3 ssl_max_protocol_version=TLSv1.2",
 	"connection failure with incorrect range of TLS protocol versions",
 	expected_stderr => qr/invalid SSL protocol version range/);
 $node->connect_fails(

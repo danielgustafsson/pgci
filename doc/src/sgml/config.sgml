@@ -1634,16 +1634,12 @@ include_dir 'conf.d'
       <listitem>
        <para>
         Sets the minimum SSL/TLS protocol version to use.  Valid values are
-        currently: <literal>TLSv1</literal>, <literal>TLSv1.1</literal>,
-        <literal>TLSv1.2</literal>, <literal>TLSv1.3</literal>.  Older
-        versions of the <productname>OpenSSL</productname> library do not
-        support all values; an error will be raised if an unsupported setting
-        is chosen.  Protocol versions before TLS 1.0, namely SSL version 2 and
-        3, are always disabled.
+        currently: <literal>TLSv1.2</literal> and <literal>TLSv1.3</literal>;
+        an error will be raised if an unsupported setting is chosen.
        </para>
 
        <para>
-        The default is <literal>TLSv1.2</literal>, which satisfies industry
+        The default is <literal>TLSv1.3</literal>, which satisfies industry
         best practices as of this writing.
        </para>
 

@@ -206,6 +206,58 @@ like(
 	'file_copy error message in log');
 
 # ---------------------------------------------------------------------------
+# Test that the worker is terminated if the launcher exits before it has
+# learned the worker's PID, even when the worker is waiting for a lock and
+# does not get to check for an abort request.
+#
+
+disable_data_checksums($node, wait => 1);
+
+# The first worker processes the shared catalogs, block it on one of them.
+# With wal_level=minimal the lock doesn't assign an XID, so it doesn't hold up
+# the launcher's wait for running transactions.
+my $locker = $node->background_psql('postgres');
+$locker->query_safe(
+	'BEGIN; LOCK TABLE pg_shdescription IN ACCESS EXCLUSIVE MODE;');
+
+$node->safe_psql('postgres',
+	"SELECT injection_points_attach('datachecksumsworker-launcher-worker-registered','wait');"
+);
+enable_data_checksums($node);
+$node->wait_for_event('datachecksums launcher',
+	'datachecksumsworker-launcher-worker-registered');
+$node->poll_query_until('postgres',
+		"SELECT count(*) = 1 FROM pg_catalog.pg_stat_activity "
+	  . "WHERE backend_type = 'datachecksums worker' "
+	  . "AND wait_event_type = 'Lock';")
+  or die "timed out waiting for datachecksums worker to block";
+
+$node->safe_psql('postgres',
+		"SELECT pg_terminate_backend(pid) FROM pg_catalog.pg_stat_activity "
+	  . "WHERE backend_type = 'datachecksums launcher';");
+$node->poll_query_until('postgres',
+		"SELECT count(*) = 0 FROM pg_catalog.pg_stat_activity "
+	  . "WHERE backend_type = 'datachecksums launcher';")
+  or die "timed out waiting for datachecksums launcher to exit";
+$node->safe_psql('postgres',
+	"SELECT injection_points_detach('datachecksumsworker-launcher-worker-registered');"
+);
+
+# The worker must go away while the lock is still held.
+ok( $node->poll_query_until(
+			'postgres',
+			"SELECT count(*) = 0 FROM pg_catalog.pg_stat_activity "
+			  . "WHERE backend_type = 'datachecksums worker';"),
+	'blocked worker exits after the launcher exited');
+
+$locker->query_safe('COMMIT;');
+$locker->quit;
+
+# The launcher disappears from pg_stat_activity before its exit callback has
+# turned data checksums off, so wait for that.
+wait_for_checksum_state($node, 'off');
+
+# ---------------------------------------------------------------------------
 # Test teardown
 #
 
